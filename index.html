@@ -22,6 +22,7 @@ summary{cursor:pointer;font-weight:600}
 .row{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0;align-items:center}
 .row label{font-size:13px;display:flex;flex-direction:column;gap:3px}
 input[type=number]{width:90px;padding:6px;border-radius:6px;border:1px solid var(--line);background:transparent;color:var(--fg)}
+select{padding:6px;border-radius:6px;border:1px solid var(--line);background:transparent;color:var(--fg)}
 textarea{width:100%;height:260px;padding:8px;border-radius:6px;border:1px solid var(--line);background:transparent;color:var(--fg);font:13px/1.4 monospace}
 .btn{padding:8px 12px;border-radius:8px;border:0;background:var(--card);color:#fff;cursor:pointer;font-size:14px}
 .btn.alt{background:transparent;color:var(--fg);border:1px solid var(--line)}
@@ -61,6 +62,14 @@ textarea{width:100%;height:260px;padding:8px;border-radius:6px;border:1px solid 
   <div class="small" id="imgmsg"></div>
   <div class="small">Broj kartica = kolone × redovi. Veličina kartice zavisi od širine i visine table. Višak polja su ljubičaste kartice bez pitanja (otvaraju se jednim klikom).</div>
   <div class="small" id="cardsize"></div><div class="small" id="gridmsg"></div>
+  <div class="row"><b>Zvuk</b></div>
+  <div class="row">
+    <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="snd"> Čitaj glasom</label>
+    <label>Jezik<select id="lng"><option value="sr-RS">Srpski</option><option value="hr-HR">Hrvatski</option><option value="bs-BA">Bosanski</option></select></label>
+    <label>Brzina<select id="spd"><option value="0.7">Sporo</option><option value="1">Normalno</option><option value="1.2">Brzo</option></select></label>
+    <button class="btn alt" id="tst">🔊 Probaj</button>
+  </div>
+  <div class="small" id="sndmsg">Ako ne čuješ glas, u Android podešavanjima (Text-to-speech) instaliraj srpski ili hrvatski glas.</div>
   <div class="row"><b>Pitanja i odgovori</b></div>
   <div class="small">Svako pitanje je blok od redova, blokovi se odvajaju praznim redom:<br>1. red = pitanje, 2. red = TAČAN odgovor, ostali redovi = netačni odgovori.</div>
   <textarea id="qtext"></textarea>
@@ -72,7 +81,7 @@ textarea{width:100%;height:260px;padding:8px;border-radius:6px;border:1px solid 
 
 <div id="modal">
   <div id="scene"><div id="flipper">
-    <div class="face front" id="front"><div id="q"></div><div class="hint">Dodirni karticu da vidiš odgovore</div></div>
+    <div class="face front" id="front"><div id="q"></div><div class="hint">Dodirni karticu da vidiš odgovore</div><button class="btn alt" id="rq">🔊 Čitaj pitanje</button></div>
     <div class="face back" id="back"></div>
   </div></div>
 </div>
@@ -81,7 +90,7 @@ textarea{width:100%;height:260px;padding:8px;border-radius:6px;border:1px solid 
 /* ============ 1. PODRAZUMEVANI PODACI (ovde možeš dodavati pitanja) ============ */
 var DEFAULTS={
   title:"Uzajamno delovanje i trenje",
-  cols:3, rows:4, boardW:420, boardH:560,
+  sound:true, lang:"sr-RS", rate:1, cols:3, rows:4, boardW:420, boardH:560,
   image:"", // prazno = ugrađena slika
   questions:[
     {q:"Šta se u stvarnosti najčešće dešava sa brzinom kod većine kretanja?",a:"Brzina je najčešće promenljiva, a ravnomerno kretanje se retko ostvaruje.",w:["Brzina je uvek stalna tokom celog kretanja.","Brzina je uvek jednaka nuli."]},
@@ -103,10 +112,17 @@ var DEFAULT_IMG='data:image/svg+xml,'+SVG;
 
 /* ============ 2. STANJE I ČUVANJE ============ */
 var KEY="kartice-v3", S=load();
+Object.keys(DEFAULTS).forEach(function(k){if(S[k]===undefined)S[k]=DEFAULTS[k]});
 function clone(o){return JSON.parse(JSON.stringify(o))}
 function load(){try{var s=localStorage.getItem(KEY);if(s)return JSON.parse(s)}catch(e){}return clone(DEFAULTS)}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
 function $(id){return document.getElementById(id)}
+/* ===== ZVUK (čitanje glasom) ===== */
+function speak(t){
+  if(!S.sound||!("speechSynthesis" in window))return;
+  try{speechSynthesis.cancel();var u=new SpeechSynthesisUtterance(t);u.lang=S.lang||"sr-RS";u.rate=S.rate||1;speechSynthesis.speak(u)}catch(e){}
+}
+function stopSpeech(){try{speechSynthesis.cancel()}catch(e){}}
 
 /* ============ 3. PRETVARANJE TEKSTA <-> PITANJA ============ */
 function toText(qs){return qs.map(function(x){return [x.q,x.a].concat(x.w).join("\n")}).join("\n\n")}
@@ -158,24 +174,30 @@ function openCard(i){
   cur=i;var item=S.questions[i];
   $("q").textContent=item.q;
   var back=$("back");back.innerHTML='<button id="x">✕</button>';
-  shuffle([item.a].concat(item.w)).forEach(function(t){
+  var opts=shuffle([item.a].concat(item.w));
+  opts.forEach(function(t){
     var b=document.createElement("button");
     b.className="ans";b.textContent=t;
-    b.onclick=function(e){e.stopPropagation();
+    b.onclick=function(e){e.stopPropagation();speak(t);
       if(t===item.a){closeModal();reveal(cur)}else{b.classList.add("bad");b.disabled=true}};
     back.appendChild(b);
   });
-  $("x").onclick=function(e){e.stopPropagation();closeModal()};
+  var ra=document.createElement("button");ra.className="btn alt";ra.textContent="🔊 Pročitaj odgovore";
+  ra.onclick=function(e){e.stopPropagation();speak(opts.join(". "))};back.appendChild(ra);
+  $("x").onclick=function(e){e.stopPropagation();stopSpeech();closeModal()};
   flipper.className="";modal.style.display="flex";
+  speak(item.q);
 }
 function closeModal(){modal.style.display="none";flipper.className=""}
 $("front").onclick=function(){flipper.className="flipped"};
-modal.onclick=function(e){if(e.target===modal)closeModal()};
+modal.onclick=function(e){if(e.target===modal){stopSpeech();closeModal()}};
+$("rq").onclick=function(e){e.stopPropagation();speak(S.questions[cur].q)};
 
 /* ============ 6. PODEŠAVANJA ============ */
 function fillForm(){
   $("cols").value=S.cols;$("rows").value=S.rows;$("bw").value=S.boardW;$("bh").value=S.boardH;
   $("qtext").value=toText(S.questions);
+  $("snd").checked=!!S.sound;$("lng").value=S.lang;$("spd").value=String(S.rate);
 }
 $("apply").onclick=function(){
   var qs=fromText($("qtext").value);
@@ -187,6 +209,11 @@ $("apply").onclick=function(){
   S.boardH=Math.max(150,parseInt($("bh").value)||560);
   save();buildBoard();
 };
+$("snd").onchange=function(){S.sound=this.checked;save();if(!this.checked)stopSpeech()};
+$("lng").onchange=function(){S.lang=this.value;save()};
+$("spd").onchange=function(){S.rate=parseFloat(this.value);save()};
+$("tst").onclick=function(){var o=S.sound;S.sound=true;speak("Ovo je probni glas. Šta je trenje?");S.sound=o};
+if(!("speechSynthesis" in window))$("sndmsg").textContent="Ovaj pregledač ne podržava čitanje glasom.";
 $("reset").onclick=function(){if(confirm("Vratiti sve na početno?")){S=clone(DEFAULTS);save();fillForm();buildBoard()}};
 $("resetImg").onclick=function(){S.image="";save();buildBoard()};
 $("pickGal").onclick=function(){$("fileGal").click()};
